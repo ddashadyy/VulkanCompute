@@ -1,0 +1,60 @@
+#version 460
+
+layout(local_size_x_id = 0) in;
+
+layout(std430, set = 0, binding = 0) readonly buffer Population
+{
+    float genes[];
+};
+
+layout(std430, set = 0, binding = 1) writeonly buffer Fitness
+{
+    float values[];
+};
+
+layout(push_constant) uniform FitnessParams
+{
+    uint dimensions;
+} params;
+
+shared float partial[gl_WorkGroupSize.x];
+
+void main()
+{
+    uint individual = gl_WorkGroupID.x;
+    uint localId = gl_LocalInvocationID.x;
+
+    uint base = individual * params.dimensions;
+
+    // Calculate partial fitness
+    float sum = 0.0;
+
+    for (uint i = localId; i < params.dimensions; i += gl_WorkGroupSize.x)
+    {
+        float x = genes[base + i];
+
+        sum += float(i + 1u) * x * x;
+    }
+
+    // Store partial sums in shared memory
+    partial[localId] = sum;
+
+    barrier();
+
+    // Parallel reduction
+    for (uint stride = gl_WorkGroupSize.x / 2u; stride > 0u; stride /= 2u)
+    {
+        if (localId < stride)
+        {
+            partial[localId] += partial[localId + stride];
+        }
+
+        barrier();
+    }
+
+    // Store fitness
+    if (localId == 0u)
+    {
+        values[individual] = partial[0];
+    }
+}

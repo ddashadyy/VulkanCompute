@@ -1,0 +1,47 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "streams.glsl"
+
+layout(local_size_x_id = 0) in;
+
+layout(std430, binding = 0) readonly buffer Fitness
+{
+    float values[];
+};
+
+layout(std430, binding = 1) writeonly buffer Parents
+{
+    uvec2 parents[];
+};
+
+layout(push_constant) uniform SelectionParams
+{
+    uint seed;
+    uint generation;
+    uint islandSize;
+} params;
+
+uint Candidate(uint child, uint stream)
+{
+    uint base = (child / params.islandSize) * params.islandSize;
+    uint key = RandomKey(params.seed, params.generation, child, stream);
+    uint high, low;
+    umulExtended(PCGHash(key), params.islandSize, high, low);
+    return base + high;
+}
+
+uint Tournament(uint child, uint stream)
+{
+    uint a = Candidate(child, stream);
+    uint b = Candidate(child, stream + 1u);
+    return values[a] <= values[b] ? a : b;
+}
+
+void main()
+{
+    uint child = gl_GlobalInvocationID.x;
+    if (child >= uint(parents.length()))
+        return;
+
+    parents[child] = uvec2(Tournament(child, 0u), Tournament(child, 2u));
+}

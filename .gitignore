@@ -1,0 +1,14 @@
+/build*/
+/.vs/
+/out/
+/bin/
+/bin-int/
+/VulkanCompute.slnx
+/results/
+/tmp/
+plots.py
+
+*.vcxproj
+*.vcxproj.filters
+*.vcxproj.user
+CMakeUserPresets.json

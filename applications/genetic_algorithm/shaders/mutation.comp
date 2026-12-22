@@ -1,0 +1,33 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "streams.glsl"
+
+layout(local_size_x_id = 0) in;
+
+layout(std430, binding = 0) buffer Offspring
+{
+    float genes[];
+};
+
+layout(push_constant) uniform MutationParams
+{
+    uint seed;
+    uint generation;
+    float probability;
+    float lowerBound;
+    float upperBound;
+} params;
+
+void main()
+{
+    uint index = gl_GlobalInvocationID.x;
+    if (index >= uint(genes.length()))
+        return;
+
+    uint chanceKey = RandomKey(params.seed, params.generation, index, 5u);
+    if (RandomFloat(chanceKey) < params.probability)
+    {
+        uint valueKey = RandomKey(params.seed, params.generation, index, 6u);
+        genes[index] = RandomRange(valueKey, params.lowerBound, params.upperBound);
+    }
+}

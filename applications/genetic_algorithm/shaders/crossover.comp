@@ -1,0 +1,41 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "streams.glsl"
+
+layout(local_size_x_id = 0) in;
+
+layout(std430, binding = 0) readonly buffer Population
+{
+    float genes[];
+};
+
+layout(std430, binding = 1) readonly buffer Parents
+{
+    uvec2 parents[];
+};
+
+layout(std430, binding = 2) writeonly buffer Offspring
+{
+    float offspring[];
+};
+
+layout(push_constant) uniform CrossoverParams
+{
+    uint seed;
+    uint generation;
+    uint dimensions;
+} params;
+
+void main()
+{
+    uint index = gl_GlobalInvocationID.x;
+    if (index >= uint(offspring.length()))
+        return;
+
+    uint child = index / params.dimensions;
+    uint gene = index % params.dimensions;
+    uint key = RandomKey(params.seed, params.generation, index, 4u);
+    uint parent = parents[child][PCGHash(key) >> 31u];
+
+    offspring[index] = genes[parent * params.dimensions + gene];
+}

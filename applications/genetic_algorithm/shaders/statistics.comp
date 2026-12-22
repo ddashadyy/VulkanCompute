@@ -1,0 +1,97 @@
+#version 460
+
+layout(local_size_x_id = 0) in;
+
+layout(std430, set = 0, binding = 0) readonly buffer Fitness
+{
+    float values[];
+};
+
+layout(std430, set = 0, binding = 1) writeonly buffer History
+{
+    vec2 samples[];
+};
+
+layout(std430, binding = 2) readonly buffer Population { float genes[]; };
+layout(std430, binding = 3) buffer Record
+{
+    float recordScore;
+    float point[];
+};
+
+layout(push_constant) uniform StatsParams
+{
+    uint generation;
+} params;
+
+shared vec2 partial[gl_WorkGroupSize.x];
+shared uint winners[gl_WorkGroupSize.x];
+shared uint improved;
+
+void main()
+{
+    uint localId = gl_LocalInvocationID.x;
+    uint count = uint(values.length());
+
+    // Calculate local sum and minimum
+    float sum = 0.0;
+    float best = uintBitsToFloat(0x7f800000u);
+    uint winner = 0u;
+
+    for (uint i = localId; i < count; i += gl_WorkGroupSize.x)
+    {
+        float value = values[i];
+
+        sum += value;
+        if (value < best)
+        {
+            best = value;
+            winner = i;
+        }
+    }
+
+    // Store partial results in shared memory
+    partial[localId] = vec2(sum, best);
+    winners[localId] = winner;
+
+    barrier();
+
+    // Parallel reduction
+    for (uint stride = gl_WorkGroupSize.x / 2u; stride > 0u; stride /= 2u)
+    {
+        if (localId < stride)
+        {
+            vec2 other = partial[localId + stride];
+
+            partial[localId].x += other.x;
+            if (other.y < partial[localId].y)
+            {
+                partial[localId].y = other.y;
+                winners[localId] = winners[localId + stride];
+            }
+        }
+
+        barrier();
+    }
+
+    // Store generation statistics
+    if (localId == 0u)
+    {
+        float mean = partial[0].x / float(count);
+        float bestValue = partial[0].y;
+
+        samples[params.generation] = vec2(mean, bestValue);
+        improved = uint(params.generation == 0u || bestValue < recordScore);
+        if (improved != 0u)
+            recordScore = bestValue;
+    }
+
+    // Keep the best point even if a later generation loses it.
+    barrier();
+    if (improved != 0u)
+    {
+        uint dimensions = uint(point.length());
+        for (uint j = localId; j < dimensions; j += gl_WorkGroupSize.x)
+            point[j] = genes[winners[0] * dimensions + j];
+    }
+}

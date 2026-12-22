@@ -1,0 +1,53 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "streams.glsl"
+
+layout(local_size_x_id = 0) in;
+
+layout(std430, binding = 0) readonly buffer Population { float genes[]; };
+layout(std430, binding = 1) readonly buffer Fitness { float values[]; };
+layout(std430, binding = 2) writeonly buffer Pool { float migrants[]; };
+layout(std430, binding = 3) writeonly buffer PoolFitness { float scores[]; };
+
+layout(push_constant) uniform CollectParams
+{
+    uint seed;
+    uint generation;
+    uint dimensions;
+    uint islandSize;
+    uint perIsland;
+} params;
+
+shared uint ranks[gl_WorkGroupSize.x];
+
+void main()
+{
+    uint slot = gl_WorkGroupID.x;
+    uint id = gl_LocalInvocationID.x;
+    uint count = uint(scores.length());
+    uint source = (slot / params.perIsland) * params.islandSize + slot % params.perIsland;
+
+    // Sort the central pool by a unique pseudorandom key per slot.
+    uint mask = RandomKey(params.seed, params.generation, 0u, 7u);
+    uint key = PCGHash(slot ^ mask);
+    uint rank = 0u;
+    for (uint j = id; j < count; j += gl_WorkGroupSize.x)
+        rank += uint(PCGHash(j ^ mask) < key);
+
+    ranks[id] = rank;
+    barrier();
+
+    for (uint stride = gl_WorkGroupSize.x / 2u; stride > 0u; stride /= 2u)
+    {
+        if (id < stride)
+            ranks[id] += ranks[id + stride];
+        barrier();
+    }
+
+    uint destination = ranks[0];
+    if (id == 0u)
+        scores[destination] = values[source];
+
+    for (uint j = id; j < params.dimensions; j += gl_WorkGroupSize.x)
+        migrants[destination * params.dimensions + j] = genes[source * params.dimensions + j];
+}
