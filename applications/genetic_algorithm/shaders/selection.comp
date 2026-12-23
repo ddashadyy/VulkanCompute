@@ -19,6 +19,7 @@ layout(push_constant) uniform SelectionParams
     uint seed;
     uint generation;
     uint islandSize;
+    uint elitism;
 } params;
 
 uint Candidate(uint child, uint stream)
@@ -42,6 +43,17 @@ void main()
     uint child = gl_GlobalInvocationID.x;
     if (child >= uint(parents.length()))
         return;
+
+    // Migration replaces a prefix. Reserve the last child for an exact copy.
+    if (params.elitism != 0u && (child + 1u) % params.islandSize == 0u)
+    {
+        uint best = child;
+        for (uint i = child + 1u - params.islandSize; i < child; ++i)
+            if (values[i] < values[best])
+                best = i;
+        parents[child] = uvec2(best);
+        return;
+    }
 
     parents[child] = uvec2(Tournament(child, 0u), Tournament(child, 2u));
 }

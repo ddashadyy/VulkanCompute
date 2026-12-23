@@ -16,7 +16,7 @@ namespace ga {
         };
         struct SelectionParams
         {
-            uint32_t seed, generation, islandSize;
+            uint32_t seed, generation, islandSize, elitism;
         };
         struct CrossoverParams
         {
@@ -25,7 +25,8 @@ namespace ga {
         struct MutationParams
         {
             uint32_t seed, generation;
-            float probability, lower, upper;
+            float probability, lower, upper, sigma;
+            uint32_t islandGenes, eliteGenes;
         };
         struct CollectParams
         {
@@ -36,7 +37,7 @@ namespace ga {
             uint32_t dimensions, islandSize, migrants;
         };
 
-        static_assert(sizeof(GenerationStats) == 8 && sizeof(MutationParams) == 20);
+        static_assert(sizeof(GenerationStats) == 8 && sizeof(MutationParams) == 32);
 
         void Validate(const CustomConfig& c, const vkc::Capabilities& caps)
         {
@@ -48,6 +49,11 @@ namespace ga {
                 throw std::invalid_argument("Mutation probability must be in [0,1]");
             if (c.migrationInterval && c.islandCount > 1 && (!c.fraction || c.fraction > c.IslandSize()))
                 throw std::invalid_argument("Migration requires 1 <= fraction <= island size");
+            if (c.elitism && c.IslandSize() < 2)
+                throw std::invalid_argument("Elitism needs at least two individuals per island. Try --no-elitism.");
+            if (c.elitism && c.islandCount > 1 && c.migrationInterval && c.migrationInterval <= c.generations &&
+                c.fraction == 1)
+                throw std::invalid_argument("Full migration overwrites elites. Use --fraction 2 or --no-elitism.");
             if (!std::has_single_bit(c.groupSize) || c.groupSize > caps.maxLocalX || c.groupSize > 1024)
                 throw std::invalid_argument("Group size must be a supported power of two up to 1024");
 
@@ -154,7 +160,7 @@ namespace ga {
             {
                 const auto& previous = passes[(t - 1) % 2];
 
-                cmd.dispatch(previous.selection, c.populationSize, SelectionParams{c.seed, t, c.IslandSize()});
+                cmd.dispatch(previous.selection, c.populationSize, SelectionParams{c.seed, t, c.IslandSize(), c.elitism});
                 cmd.barrier();
 
                 cmd.dispatch(previous.crossover, c.GeneCount(), CrossoverParams{c.seed, t, c.dimensions});
@@ -163,8 +169,16 @@ namespace ga {
                 const float probability = c.mutationProbability.value_or(1.0f / float(c.dimensions));
 
                 if (probability > 0)
+                {
+                    // Geometric cooling from 5% to 0.0005% of the search interval.
+                    const float progress = float(t - 1) / float(std::max(1u, c.generations - 1));
+                    const float sigma = c.adaptiveMutation
+                        ? (c.upperBound - c.lowerBound) * 0.05f * std::pow(0.0001f, progress)
+                        : 0.0f;
                     cmd.dispatch(previous.mutation, c.GeneCount(),
-                                 MutationParams{c.seed, t, probability, c.lowerBound, c.upperBound});
+                                 MutationParams{c.seed, t, probability, c.lowerBound, c.upperBound, sigma,
+                                                c.IslandSize() * c.dimensions, c.elitism ? c.dimensions : 0u});
+                }
             }
 
             cmd.barrier();

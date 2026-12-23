@@ -16,6 +16,9 @@ layout(push_constant) uniform MutationParams
     float probability;
     float lowerBound;
     float upperBound;
+    float sigma;
+    uint islandGenes;
+    uint eliteGenes;
 } params;
 
 void main()
@@ -27,7 +30,20 @@ void main()
     uint chanceKey = RandomKey(params.seed, params.generation, index, 5u);
     if (RandomFloat(chanceKey) < params.probability)
     {
+        if (index % params.islandGenes >= params.islandGenes - params.eliteGenes)
+            return;
+
         uint valueKey = RandomKey(params.seed, params.generation, index, 6u);
-        genes[index] = RandomRange(valueKey, params.lowerBound, params.upperBound);
+        if (params.sigma == 0.0)
+        {
+            genes[index] = RandomRange(valueKey, params.lowerBound, params.upperBound);
+            return;
+        }
+
+        // Box-Muller. RandomFloat is in [0, 1), so the logarithm is finite.
+        float u = 1.0 - RandomFloat(valueKey);
+        float v = RandomFloat(RandomKey(params.seed, params.generation, index, 8u));
+        float normal = sqrt(-2.0 * log(u)) * cos(6.28318530718 * v);
+        genes[index] = clamp(genes[index] + params.sigma * normal, params.lowerBound, params.upperBound);
     }
 }
