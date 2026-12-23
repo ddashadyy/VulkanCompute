@@ -41,6 +41,8 @@ namespace ga {
         uint32_t seed = cfg::DEFAULT_SEED;
         std::optional<float> mutationProbability; // defaults to 1 / dimensions
         uint32_t groupSize = 256;
+        bool elitism = true;
+        bool adaptiveMutation = true;
 
         [[nodiscard]] constexpr uint32_t IslandSize() const noexcept { return populationSize / islandCount; }
         [[nodiscard]] constexpr uint32_t GeneCount() const noexcept { return populationSize * dimensions; }
