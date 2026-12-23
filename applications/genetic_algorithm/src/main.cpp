@@ -10,7 +10,14 @@
 #include <stdexcept>
 #include <string_view>
 
-int main(int argc, char** argv)
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
+
+static int run(int argc, char** argv)
 try
 {
     ga::CustomConfig config{};
@@ -35,6 +42,10 @@ try
 
         if (option == "--validate")
             validate = true;
+        else if (option == "--no-elitism")
+            config.elitism = false;
+        else if (option == "--reset-mutation")
+            config.adaptiveMutation = false;
         else if (option == "--generations")
             parse(config.generations);
         else if (option == "--population")
@@ -59,7 +70,7 @@ try
         {
             std::cout << "genetic_algorithm [--validate] [--generations N] [--seed N] [--group N] [--islands N]\n"
                          "  [--population N] [--dimensions N] [--interval N (0 disables migration)]\n"
-                         "  [--fraction N] [--mutation 0..1] [--csv path]\n";
+                         "  [--fraction N] [--mutation 0..1] [--no-elitism] [--reset-mutation] [--csv path]\n";
             return 0;
         }
         else
@@ -116,4 +127,20 @@ catch (const std::exception& error)
 {
     std::cerr << error.what() << '\n';
     return 1;
+}
+
+int main(int argc, char** argv)
+{
+    const int code = run(argc, argv);
+
+#ifdef _WIN32
+    DWORD processes[2];
+    if (GetConsoleProcessList(processes, 2) == 1)
+    {
+        std::cout << "\nНажмите Enter для выхода..." << std::flush;
+        std::cin.get();
+    }
+#endif
+
+    return code;
 }
